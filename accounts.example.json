@@ -1,0 +1,23 @@
+{
+  "accounts": [
+    {
+      "name": "yt_main",
+      "platform": "youtube",
+      "client_secrets_file": "client_secret_main.json",
+      "privacy": "public"
+    },
+    {
+      "name": "tt_main",
+      "platform": "tiktok",
+      "client_key": "ВАШ_CLIENT_KEY",
+      "client_secret": "ВАШ_CLIENT_SECRET",
+      "privacy": "SELF_ONLY"
+    },
+    {
+      "name": "ig_main",
+      "platform": "instagram",
+      "ig_user_id": "ID_INSTAGRAM_АККАУНТА",
+      "access_token": "ДОЛГОЖИВУЩИЙ_ТОКЕН"
+    }
+  ]
+}
