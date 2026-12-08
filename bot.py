@@ -6,6 +6,7 @@
 в папку inbox/ (scp / WinSCP) и выберите их командой /files.
 Зависимость только requests: никаких api_id и api_hash.
 """
+import hashlib
 import json
 import os
 import re
@@ -43,7 +44,7 @@ wake = threading.Event()          # будит планировщик сразу
 
 HELP = ("Пришлите видео до 20 МБ, и я спрошу название, описание, аккаунты и время.\n"
         "Большие файлы положите на сервер в папку inbox/ и нажмите /files.\n"
-        "/queue список ожидающих публикаций\n/cancel отменить текущий диалог")
+        "/queue список ожидающих публикаций (с кнопками отмены)\n/cancel отменить текущий диалог")
 
 
 # ------------------------------------------------------------ Bot API
@@ -117,6 +118,30 @@ def add_rows(new_rows):
         rows = read_rows()
         rows.extend(new_rows)
         core.save_schedule(SCHEDULE, rows)
+
+
+def row_id(r):
+    raw = "|".join([r["video_path"], r["account"], r["publish_at"], r["title"]])
+    return hashlib.md5(raw.encode("utf-8")).hexdigest()[:10]
+
+
+def delete_row(rid):
+    """Удаляет ожидающую публикацию. Возвращает её или None."""
+    with file_lock:
+        rows = read_rows()
+        for r in rows:
+            if r["status"] not in ("done", "error") and row_id(r) == rid:
+                rows.remove(r)
+                core.save_schedule(SCHEDULE, rows)
+                # временный файл удаляем, если на него больше нет публикаций
+                if os.path.dirname(os.path.abspath(r["video_path"])) == os.path.abspath(VIDEOS) \
+                        and not any(x["video_path"] == r["video_path"] for x in rows):
+                    try:
+                        os.remove(r["video_path"])
+                    except OSError:
+                        pass
+                return r
+    return None
 
 
 def run_due():
@@ -222,8 +247,12 @@ def on_message(m):
         if not rows:
             send(chat_id, "Очередь пуста.")
         else:
-            send(chat_id, "Ожидают:\n" + "\n".join(
-                f"{r['publish_at']}  {r['account']}  {r['title']}" for r in rows[:30]))
+            rows = rows[:30]
+            send(chat_id, "Ожидают (нажмите на строку, чтобы отменить):\n" + "\n".join(
+                f"{i}. {r['publish_at']}  {r['account']}  {r['title']}"
+                for i, r in enumerate(rows, 1)),
+                [[btn(f"❌ {i}. {r['title'][:30]} → {r['account']}", "qdel:" + row_id(r))]
+                 for i, r in enumerate(rows, 1)])
         return
     if text == "/files":
         files = list_inbox()
@@ -292,6 +321,12 @@ def on_callback(cb):
     def answer(text=None, alert=False):
         api("answerCallbackQuery", callback_query_id=cb["id"], text=text or "", show_alert=alert)
 
+    if data.startswith("qdel:"):
+        r = delete_row(data[5:])
+        answer()
+        edit(chat_id, mid, f"Отменено: «{r['title']}» → {r['account']}. Обновите список: /queue"
+             if r else "Эта публикация уже выполнена или отменена. Обновите список: /queue")
+        return
     if not st:
         answer("Диалог устарел, начните заново.", True)
         return
